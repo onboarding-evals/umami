@@ -19,6 +19,39 @@ steps:
         pnpm lint:i18n
       '
 
+  - label: ":biome: lint (biome)"
+    key: "lint-biome"
+    agents:
+      queue: "linux-medium"
+    command: |
+      docker run --rm -v "$$PWD":/app -w /app node:22-bookworm bash -c '
+        set -euo pipefail
+        corepack enable
+        corepack prepare pnpm@12.3.4 --activate
+        pnpm install --frozen-lockfile
+        pnpm lint
+      '
+
+  - label: ":openapi: openapi + api-client consistency"
+    key: "openapi-check"
+    agents:
+      queue: "linux-medium"
+    command: |
+      docker run --rm -v "$$PWD":/app -w /app \
+        -e SKIP_DB_CHECK=1 \
+        -e APP_SECRET=test-app-secret-not-for-production \
+        -e DATABASE_URL=postgresql://user:pass@localhost:5432/dummy \
+        node:22-bookworm bash -c '
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@12.3.4 --activate
+          pnpm install --frozen-lockfile
+          pnpm generate:db:client
+          pnpm openapi:generate
+          pnpm openapi:check --explicit
+          pnpm check:api:client
+        '
+
   - label: ":vitest: unit tests"
     key: "unit-tests"
     agents:
@@ -67,3 +100,19 @@ steps:
           pnpm install --frozen-lockfile
           pnpm build
         '
+
+  - label: ":lock: gitleaks secret scan"
+    key: "gitleaks"
+    agents:
+      queue: "linux-small"
+    command: |
+      docker run --rm -v "$$PWD":/app -w /app node:22-bookworm bash -c '
+        set -euo pipefail
+        cd /tmp
+        curl --fail --silent --show-error --location --retry 3 \
+          https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+          --output gitleaks.tar.gz
+        echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum --check
+        tar -xzf gitleaks.tar.gz gitleaks
+        ./gitleaks dir /app --redact --no-banner
+      '
