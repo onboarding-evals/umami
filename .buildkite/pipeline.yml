@@ -1,0 +1,68 @@
+# Buildkite CI for umami.
+# Each step is self-contained: it runs inside a pinned node:22-bookworm container
+# and installs pnpm 12.3.4 (the version pinned in package.json "engines") via corepack,
+# so the hosted agents need nothing preinstalled beyond Docker.
+agents:
+  queue: "linux-large"
+
+steps:
+  - label: ":lint-roller: lint (i18n messages)"
+    key: "lint-i18n"
+    agents:
+      queue: "linux-medium"
+    command: |
+      docker run --rm -v "$$PWD":/app -w /app node:22-bookworm bash -c '
+        set -euo pipefail
+        corepack enable
+        corepack prepare pnpm@12.3.4 --activate
+        pnpm install --frozen-lockfile
+        pnpm lint:i18n
+      '
+
+  - label: ":vitest: unit tests"
+    key: "unit-tests"
+    agents:
+      queue: "linux-large"
+    command: |
+      docker run --rm -v "$$PWD":/app -w /app \
+        -e SKIP_DB_CHECK=1 \
+        -e APP_SECRET=test-app-secret-not-for-production \
+        -e DATABASE_URL=postgresql://user:pass@localhost:5432/dummy \
+        node:22-bookworm bash -c '
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@12.3.4 --activate
+          pnpm install --frozen-lockfile
+          pnpm test
+        '
+
+  - label: ":package: package tests"
+    key: "package-tests"
+    agents:
+      queue: "linux-medium"
+    command: |
+      docker run --rm -v "$$PWD":/app -w /app node:22-bookworm bash -c '
+        set -euo pipefail
+        corepack enable
+        corepack prepare pnpm@12.3.4 --activate
+        pnpm install --frozen-lockfile
+        pnpm build:packages
+        pnpm test:packages
+      '
+
+  - label: ":nextjs: build"
+    key: "build"
+    agents:
+      queue: "linux-large"
+    command: |
+      docker run --rm -v "$$PWD":/app -w /app \
+        -e SKIP_DB_CHECK=1 \
+        -e APP_SECRET=test-app-secret-not-for-production \
+        -e DATABASE_URL=postgresql://user:pass@localhost:5432/dummy \
+        node:22-bookworm bash -c '
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@12.3.4 --activate
+          pnpm install --frozen-lockfile
+          pnpm build
+        '
