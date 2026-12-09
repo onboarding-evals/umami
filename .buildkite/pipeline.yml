@@ -24,6 +24,8 @@ steps:
     command:
       - npm install -g pnpm@12.3.4
       - pnpm install --frozen-lockfile
+      # Build workspace packages first so tests can resolve @umami/api-client (CI order).
+      - pnpm build:packages
       - pnpm test
 
   - label: ":package: Package tests"
@@ -92,6 +94,8 @@ steps:
     command:
       - npm install -g pnpm@12.3.4
       - pnpm install --frozen-lockfile
+      # Generate public/openapi.json first; check:api:client diffs the client against it (CI order).
+      - pnpm openapi:generate
       - pnpm check:api:client
 
   # Rank 3 — lint.
