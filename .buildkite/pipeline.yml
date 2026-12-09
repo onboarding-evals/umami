@@ -1,0 +1,112 @@
+# Buildkite CI for umami.
+#
+# Mirrors the checks that the project's own GitHub Actions CI (.github/workflows/ci.yml)
+# runs on pull requests, one check per step. Each step runs in a pinned node:22 container
+# (the project targets Node 22 / pnpm 12.3.4) so it does not depend on the host toolchain.
+env:
+  APP_SECRET: "test-app-secret-not-for-production"
+  DATABASE_URL: "postgresql://user:pass@localhost:5432/dummy"
+  SKIP_DB_CHECK: "1"
+
+steps:
+  # Rank 1 — tests that need only the code.
+  - label: ":vitest: Unit tests"
+    key: unit-tests
+    timeout_in_minutes: 30
+    agents:
+      queue: linux-medium
+    plugins:
+      - docker#v5.13.0:
+          image: node:22-bookworm
+          propagate-environment: true
+          environment:
+            - CI=true
+    command:
+      - npm install -g pnpm@12.3.4
+      - pnpm install --frozen-lockfile
+      - pnpm test
+
+  - label: ":package: Package tests"
+    key: package-tests
+    timeout_in_minutes: 25
+    agents:
+      queue: linux-medium
+    plugins:
+      - docker#v5.13.0:
+          image: node:22-bookworm
+          propagate-environment: true
+          environment:
+            - CI=true
+    command:
+      - npm install -g pnpm@12.3.4
+      - pnpm install --frozen-lockfile
+      - pnpm build:packages
+      - pnpm test:packages
+
+  # Rank 2 — build + type check (next build and the tracker tsc check run inside `pnpm build`).
+  - label: ":nextjs: Build"
+    key: build
+    timeout_in_minutes: 45
+    agents:
+      queue: linux-medium
+    plugins:
+      - docker#v5.13.0:
+          image: node:22-bookworm
+          propagate-environment: true
+          environment:
+            - CI=true
+    command:
+      - npm install -g pnpm@12.3.4
+      - pnpm install --frozen-lockfile
+      - pnpm build
+
+  # Rank 2/3 — generate + verify the committed OpenAPI spec and API client are up to date.
+  - label: ":lab: OpenAPI check"
+    key: openapi-check
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-small
+    plugins:
+      - docker#v5.13.0:
+          image: node:22-bookworm
+          propagate-environment: true
+          environment:
+            - CI=true
+    command:
+      - npm install -g pnpm@12.3.4
+      - pnpm install --frozen-lockfile
+      - pnpm openapi:generate
+      - pnpm openapi:check --explicit
+
+  - label: ":lab: API client check"
+    key: api-client-check
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-small
+    plugins:
+      - docker#v5.13.0:
+          image: node:22-bookworm
+          propagate-environment: true
+          environment:
+            - CI=true
+    command:
+      - npm install -g pnpm@12.3.4
+      - pnpm install --frozen-lockfile
+      - pnpm check:api:client
+
+  # Rank 3 — lint.
+  - label: ":writing_hand: Lint (i18n)"
+    key: lint-i18n
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-small
+    plugins:
+      - docker#v5.13.0:
+          image: node:22-bookworm
+          propagate-environment: true
+          environment:
+            - CI=true
+    command:
+      - npm install -g pnpm@12.3.4
+      - pnpm install --frozen-lockfile
+      - pnpm lint:i18n
